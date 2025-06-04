@@ -117,7 +117,10 @@ class BCAEStatement:
             x, str) and "Unnamed" in x else x)
 
         # Drop 1st row (SALDO AWAL)
-        df = df.drop(index=df.index[0]).reset_index(drop=True)
+        keyword = 'SALDO AWAL'
+        # Check if the keyword is in any column of the first row
+        if df.iloc[0].astype(str).str.contains(keyword, case=False, na=False).any():
+            df = df.iloc[1:]
 
         # Drop 4 last rows (SALDO AWAL, MUTASI CR, MUTASI DB, SALDO AKHIR)
         df.drop(df.tail(4).index, inplace=True)
@@ -196,7 +199,10 @@ class BCAEStatement:
 
             else:
                 # Log an unexpected state where a continuation appears before any record started
-                self.logger.warning("Orphan row with no starting 'tanggal': %s", row.to_dict())
+                self.logger.warning("Processing row %d --------------------------------------------", idx)
+                self.logger.warning("doc_path=%s", self.pdf_doc_path)
+                self.logger.warning("idx=%s, orphan row with no starting 'tanggal': %s", idx, row.to_dict())
+                self.logger.warning("Last draft_record: %s", draft_record)
 
         # ✅ Append the last pending record (if any)
         if draft_record is not None and not finished:
@@ -206,90 +212,3 @@ class BCAEStatement:
         # Return the new DataFrame
         self.logger.info(f"Produced {len(records)} records")
         return pd.DataFrame(records)
-
-    def get_zoho_import_format(self):
-        self._parse_transactions()
-        df = self.transactions
-
-        account = self.headers.get('no. rekening')
-
-        df[['withdrawals', 'deposits']] = df['mutasi'].apply(lambda x: pd.Series(categorize_amount(x)))
-
-        # Selected columns
-        df['description'] = df['keterangan.1'] + df['keterangan.2'].apply(
-            lambda x: self.separator + x if pd.notna(x) and x != '' else '')
-        # df['Reference Number'] = df['keterangan.1'] + df['keterangan.2'].apply(lambda x: self.separator + x if pd.notna(x) and x != '' else '')
-        df['Reference Number'] = df.apply(
-            lambda row: f"{row['tanggal'].strftime('%Y-%d-%m')}-{row.name}", axis=1)
-        df['payee'] = df['deposits'].apply(
-            lambda x: str(account) if pd.notna(x) else "")
-        df = df[["tanggal", "withdrawals", "deposits",
-                 'payee', 'description', 'Reference Number']]
-
-        df.columns = ["Date", "Withdrawals", "Deposits",
-                      "Payee", "Description", "Reference Number", ]
-
-        return df
-
-    def get_freshbook_import_format(self):
-        self._parse_transactions()
-        df = self.transactions
-
-        df[['amount']] = df['mutasi'].apply(lambda x: pd.Series(make_amount_column(x)))
-
-        # Initial column mappings
-        column_mappings = {
-            'tanggal': 'date',
-            'saldo': 'balance',
-            'keterangan.1': 'note.1',
-            'keterangan.2': 'note.2',
-            'cbg': 'cbg',
-        }
-
-        # Description
-        df['description'] = df['keterangan.1'] + df['keterangan.2'].apply(
-            lambda x: self.separator + x if pd.notna(x) and x != '' else '')
-
-        # Rename column with initial column mappings
-        df.rename(columns=column_mappings, inplace=True)
-
-        # Final column
-        df = df[['date', 'description', 'amount', 'balance', 'note.1', 'note.2', 'cbg', ]]
-
-        # Drop duplicates
-        df = df.drop_duplicates(ignore_index=True)
-
-        return df
-
-    def get_quickbooks_import_format(self):
-        self._parse_transactions()
-        df = self.transactions
-        
-        # print(df)
-
-        df[['amount']] = df['mutasi'].apply(lambda x: pd.Series(make_amount_column(x)))
-
-        # Initial column mappings
-        column_mappings = {
-            'tanggal': 'date',
-            'saldo': 'balance',
-            'keterangan.1': 'note.1',
-            'keterangan.2': 'note.2',
-            'cbg': 'cbg',
-        }
-
-        # Description
-        df['description'] = df['keterangan.1'] + df['keterangan.2'].apply(
-            lambda x: self.separator + x if pd.notna(x) and x != '' else '')
-
-        # Rename column with initial column mappings
-        df.rename(columns=column_mappings, inplace=True)
-
-        # Final column
-        df = df[['date', 'description', 'amount', 'balance', 'note.1', 'note.2', 'cbg', ]]
-
-        # Drop duplicates
-        # df = df.drop_duplicates()
-
-        return df
-
