@@ -62,9 +62,13 @@ class BCAEStatement:
         self.pdf_doc_path = pdf_doc_path
         self.headers = {}
         self.headers_area = (72, 312, 162, 576)
+        # self.headers_area = (72, 312, 144, 576)               # BCA has problem in OCT-2024
+        
         self.transactions = None
         self.transactions_area = (252, 36, 792, 576)
+        # self.transactions_area = (234, 36, 792, 576)          # BCA has problem in OCT-2024
         self.transactions_columns = [72, 180, 288, 360, 504]
+        
         self.tabula_java_options = ["-Dorg.apache.commons.logging.Log=org.apache.commons.logging.impl.NoOpLog"]
 
         self.separator = " "
@@ -149,7 +153,7 @@ class BCAEStatement:
         df['tanggal'] = df['tanggal'].apply(
             lambda x: datetime.strptime(f"{year}/{x}", '%Y/%d/%m'))
 
-        self.transactions = df
+        self.transactions = df.copy()
 
     def get_header(self):
         self._parse_header()
@@ -212,3 +216,129 @@ class BCAEStatement:
         # Return the new DataFrame
         self.logger.info(f"Produced {len(records)} records")
         return pd.DataFrame(records)
+
+    def get_zoho_import_format(self):
+        self._parse_transactions()
+        df = self.transactions
+
+        account = self.headers.get('no. rekening')
+
+        df[['withdrawals', 'deposits']] = df['mutasi'].apply(lambda x: pd.Series(categorize_amount(x)))
+
+        # Selected columns
+        df['description'] = df['keterangan.1'] + df['keterangan.2'].apply(
+            lambda x: self.separator + x if pd.notna(x) and x != '' else '')
+        # df['Reference Number'] = df['keterangan.1'] + df['keterangan.2'].apply(lambda x: self.separator + x if pd.notna(x) and x != '' else '')
+        df['Reference Number'] = df.apply(
+            lambda row: f"{row['tanggal'].strftime('%Y-%d-%m')}-{row.name}", axis=1)
+        df['payee'] = df['deposits'].apply(
+            lambda x: str(account) if pd.notna(x) else "")
+        df = df[["tanggal", "withdrawals", "deposits",
+                 'payee', 'description', 'Reference Number']]
+
+        df.columns = ["Date", "Withdrawals", "Deposits",
+                      "Payee", "Description", "Reference Number", ]
+
+        return df
+
+    def get_freshbook_import_format(self):
+        self._parse_transactions()
+        df = self.transactions
+
+        df[['amount']] = df['mutasi'].apply(lambda x: pd.Series(make_amount_column(x)))
+
+        # Initial column mappings
+        column_mappings = {
+            'tanggal': 'date',
+            'saldo': 'balance',
+            'keterangan.1': 'note.1',
+            'keterangan.2': 'note.2',
+            'cbg': 'cbg',
+        }
+
+        # Description
+        df['description'] = df['keterangan.1'] + df['keterangan.2'].apply(
+            lambda x: self.separator + x if pd.notna(x) and x != '' else '')
+
+        # Rename column with initial column mappings
+        df.rename(columns=column_mappings, inplace=True)
+
+        # Final column
+        df = df[['date', 'description', 'amount', 'balance', 'note.1', 'note.2', 'cbg', ]]
+
+        # Drop duplicates
+        df = df.drop_duplicates(ignore_index=True)
+
+        return df
+
+    def get_quickbooks_import_format(self):
+        self._parse_transactions()
+        df = self.transactions
+        
+        # # print(df)
+
+        df[['amount']] = df['mutasi'].apply(lambda x: pd.Series(make_amount_column(x))) # type: ignore
+
+        # Initial column mappings
+        column_mappings = {
+            'tanggal': 'date',
+            'saldo': 'balance',
+            'keterangan.1': 'note.1',
+            'keterangan.2': 'note.2',
+            'cbg': 'cbg',
+        }
+
+        # Description
+        df['description'] = df['keterangan.1'] + df['keterangan.2'].apply(
+            lambda x: self.separator + x if pd.notna(x) and x != '' else '')
+
+        # Rename column with initial column mappings
+        df.rename(columns=column_mappings, inplace=True)
+
+        # Final column
+        df = df[['date', 'description', 'amount', 'balance', 'note.1', 'note.2', 'cbg', ]]
+
+        # Drop duplicates
+        # df = df.drop_duplicates()
+
+        return df
+
+    def get_erpnext_import_format(self):
+        self._parse_transactions()
+        df = self.transactions
+        account = self.headers.get('no. rekening')
+        currency = self.headers.get('mata uang')
+        
+        # # print(df)
+
+        df[['withdrawals', 'deposits']] = df['mutasi'].apply(lambda x: pd.Series(categorize_amount(x)))
+
+        # Initial column mappings
+        column_mappings = {
+            'tanggal': 'Date',
+            'saldo': 'balance',
+            'keterangan.1': 'note.1',
+            'keterangan.2': 'note.2',
+            'cbg': 'cbg',
+            'withdrawals': 'Withdrawal',
+            'deposits': 'Deposit',
+        }
+
+        # Description
+        df['Description'] = df['keterangan.1'] + df['keterangan.2'].apply(
+            lambda x: self.separator + x if pd.notna(x) and x != '' else '')
+
+        df['Reference Number'] = ''
+        df['Bank Account'] = account
+        df['Currency'] = currency
+
+        # Rename column with initial column mappings
+        df.rename(columns=column_mappings, inplace=True)
+
+        # Final column
+        df = df[['Date', 'Deposit', 'Withdrawal', 'Description', 'Reference Number', 'Bank Account', 'Currency', ]]
+
+        # Drop duplicates
+        # df = df.drop_duplicates()
+
+        return df
