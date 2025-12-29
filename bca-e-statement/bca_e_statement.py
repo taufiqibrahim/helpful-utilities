@@ -1,8 +1,12 @@
+import csv
+import json
+import locale
 import logging
+import os
 import tabula
 import pandas as pd
 import numpy as np
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 def generate_monthly_filenames(start_date, end_date, prefix="prefix", separator="_"):
@@ -342,3 +346,35 @@ class BCAEStatement:
         # df = df.drop_duplicates()
 
         return df
+
+locale.setlocale(locale.LC_TIME, 'C')
+
+# # Example usage
+# start = "2025-08-31"
+# end = "2025-11-30"
+# account = "5035148741"
+# # account = "4972173031"
+
+# base_document_path = f"/mnt/c/Users/taufi/Documents/TAUFIQIBRAHIM/BANK_STATEMENTS/BCA/{account}"
+
+# df = None
+# documents = generate_monthly_filenames(start, end, prefix=account, separator='_')
+
+
+# # Example usage
+# for doc in documents:
+#     locale.setlocale(locale.LC_TIME, 'id_ID.utf8')
+#     doc_path = os.path.join(base_document_path, doc)
+#     # print(f"Reading {doc_path}")
+#     bca = BCAEStatement(pdf_doc_path=doc_path, log_level='warn')
+#     tmp_df = bca.get_quickbooks_import_format()
+
+#     if df is None:
+#         df = tmp_df.copy()
+#     else:
+#         df = df._append(tmp_df) # type: ignore
+
+# N = 1
+# first_and_last = pd.concat([df.head(N), df.tail(N)]) # type: ignore
+# first_and_last
+# # df.tail(30)
